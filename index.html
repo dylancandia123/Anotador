@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#050505">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Truco Huracán">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <title>Anotador Huracán</title>
+  <style>
+    :root { color-scheme: dark; --red:#ed102b; --white:#f5f1ec; --black:#050505; }
+    * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+    html,body { margin:0; min-height:100%; background:var(--black); color:var(--white); font-family:Arial,Helvetica,sans-serif; }
+    body { min-height:100svh; overflow:hidden; }
+    .app { position:relative; isolation:isolate; min-height:100svh; padding: max(24px, env(safe-area-inset-top)) 5vw max(18px, env(safe-area-inset-bottom)); display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; }
+    .watermark { position:absolute; z-index:-1; inset:10% -8% 13%; background:url("huracan-watermark.png") center center / contain no-repeat; opacity:.19; pointer-events:none; }
+    .score-area { position:relative; display:grid; grid-template-columns:1fr 1fr; flex:1; min-height:0; }
+    .team { min-width:0; display:flex; flex-direction:column; align-items:center; padding:4vh 3vw 0; cursor:pointer; user-select:none; }
+    .team + .team { border-left:5px solid var(--red); }
+    .team-name { width:100%; text-align:center; font-size:clamp(23px,6vw,38px); font-weight:1000; font-style:italic; letter-spacing:-1px; padding:0 0 12px; border-bottom:5px solid var(--red); white-space:nowrap; }
+    .cells { width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(18px,4vh,32px) 10px; padding:clamp(35px,7vh,65px) 2px 0; }
+    .cell { aspect-ratio:1; border:5px solid var(--white); border-radius:8px; position:relative; max-width:82px; width:100%; justify-self:center; opacity:.98; }
+    .cell.marked::after { content:""; position:absolute; left:5%; top:46%; width:115%; height:5px; background:var(--white); transform:rotate(-45deg); transform-origin:center; border-radius:5px; }
+    .score { font-size:clamp(42px,10vw,64px); font-weight:900; margin-top:18px; text-shadow:0 2px 12px #000; }
+    .tap-hint { font-size:10px; opacity:.72; letter-spacing:1.5px; margin-top:4px; }
+    .bottom { position:relative; display:flex; flex-direction:column; align-items:center; gap:clamp(16px,3vh,25px); padding-top:14px; }
+    .controls { width:100%; display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:clamp(12px,4vw,28px); align-items:center; }
+    button { color:var(--white); background:transparent; border:3px solid var(--red); border-radius:50%; width:min(18vw,76px); height:min(18vw,76px); font-size:clamp(34px,8vw,52px); font-weight:500; line-height:1; justify-self:center; display:grid; place-items:center; }
+    button:active { background:var(--red); transform:scale(.96); }
+    .new-game { width:94%; height:auto; min-height:clamp(64px,10vh,82px); border-radius:28px; background:linear-gradient(110deg,#a90018,#ed102b); border:4px solid #f02a42; font-size:clamp(26px,7vw,40px); font-weight:1000; font-style:italic; padding:10px 12px; }
+    .status { font-size:11px; letter-spacing:2px; color:#aaa; margin-top:-7px; }
+    @media (max-height:700px) { .team { padding-top:2vh; } .cells { padding-top:3vh; gap:2vh 8px; } .bottom { gap:12px; } }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <div class="watermark" aria-hidden="true"></div>
+    <section class="score-area" aria-label="Marcador">
+      <div class="team" id="us" role="button" tabindex="0" aria-label="Sumar un punto a Nosotros">
+        <div class="team-name">NOSOTROS</div>
+        <div class="cells" id="us-cells"></div>
+        <div class="score" id="us-score">0</div>
+        <div class="tap-hint">TOCAR PARA SUMAR</div>
+      </div>
+      <div class="team" id="them" role="button" tabindex="0" aria-label="Sumar un punto a Ellos">
+        <div class="team-name">ELLOS</div>
+        <div class="cells" id="them-cells"></div>
+        <div class="score" id="them-score">0</div>
+        <div class="tap-hint">TOCAR PARA SUMAR</div>
+      </div>
+    </section>
+    <footer class="bottom">
+      <div class="controls">
+        <button id="us-minus" aria-label="Restar a Nosotros">−</button>
+        <button id="us-plus" aria-label="Sumar a Nosotros">+</button>
+        <button id="them-minus" aria-label="Restar a Ellos">−</button>
+        <button id="them-plus" aria-label="Sumar a Ellos">+</button>
+      </div>
+      <button class="new-game" id="new-game">Nuevo partido</button>
+      <div class="status">CLUB ATLÉTICO HURACÁN</div>
+    </footer>
+  </main>
+<script>
+(() => {
+  const scores = { us: 0, them: 0 };
+  const maxScore = 30;
+  const $ = id => document.getElementById(id);
+  function render(team) {
+    $(team + "-score").textContent = scores[team];
+    const cells = $(team + "-cells");
+    cells.innerHTML = "";
+    // 15 casilleros: cada uno representa dos tantos, hasta 30.
+    for (let i = 0; i < 15; i++) {
+      const cell = document.createElement("div");
+      cell.className = "cell" + (i < Math.ceil(scores[team] / 2) ? " marked" : "");
+      cells.appendChild(cell);
+    }
+  }
+  function add(team, amount=1) {
+    scores[team] = Math.max(0, Math.min(maxScore, scores[team] + amount));
+    render(team);
+  }
+  ["us","them"].forEach(team => {
+    render(team);
+    $(team).addEventListener("click", () => add(team));
+    $(team).addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); add(team); }
+    });
+    $(team + "-plus").addEventListener("click", () => add(team));
+    $(team + "-minus").addEventListener("click", () => add(team, -1));
+  });
+  $("new-game").addEventListener("click", () => {
+    if (!confirm("¿Empezar un nuevo partido? Se reiniciarán los tantos.")) return;
+    scores.us = 0; scores.them = 0;
+    render("us"); render("them");
+  });
+  if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js"));
+})();
+</script>
+</body>
+</html>
